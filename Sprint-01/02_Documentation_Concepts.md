@@ -98,33 +98,28 @@ Limitation actuelle :
 
 ---
 
-## 7. Architecture finale du Sprint 1
+## 7. Architecture du Sprint 1 sur un seul PC
 
 ```
                     ┌─────────────────────┐
-                    │   Clients           │
-                    │ (navigateurs, curl, │
-                    │  Apache Bench...)   │
+                    │ Client sur le PC    │
                     └──────────┬──────────┘
-                               │
+                               │ localhost:8080
                                ▼
                     ┌─────────────────────┐
-                    │      PC1            │
-                    │  HAProxy (:80)      │
-                    │  + Nginx (Web1)     │
+                    │ HAProxy (conteneur) │
                     └──────────┬──────────┘
-                               │
+                               │ réseau Docker
               ┌────────────────┼────────────────┐
               ▼                ▼                ▼
         ┌──────────┐     ┌──────────┐     ┌──────────┐
-        │   PC1    │     │   PC2    │     │   PC3    │
-        │  Web1    │     │  Web2    │     │  Web3    │
+        │ web1     │     │ web2     │     │ web3     │
         │ Nginx    │     │ Nginx    │     │ Nginx    │
+        │ :8081    │     │ :8082    │     │ :8083    │
         └──────────┘     └──────────┘     └──────────┘
 ```
 
-Le client tape uniquement l’adresse IP de **PC1**.  
-Il ne parle jamais directement à PC2 ou PC3.
+Le port `8080` sur le PC est publié vers HAProxy, qui écoute sur le port `80` de son conteneur. C’est le point d’entrée du cluster; les clients passent par `http://localhost:8080`. Les ports PC `8081`, `8082` et `8083` sont des accès directs vers web1, web2 et web3. Dans Docker, par exemple `8081:80` signifie port PC `8081` vers port `80` du conteneur web1. HAProxy, lui, contacte les trois conteneurs sur leur réseau privé Compose, via le port interne `80`. Les statistiques sont sur `http://localhost:8404/stats`.
 
 ---
 
@@ -149,5 +144,4 @@ Il ne parle jamais directement à PC2 ou PC3.
 - Comprendre à quoi servent les health checks
 - Être capable de montrer qu’un serveur down est bien retiré automatiquement
 
-Bonne lecture !  
-Posez vos questions   si quelque chose n’est pas clair.
+Bonne lecture !
