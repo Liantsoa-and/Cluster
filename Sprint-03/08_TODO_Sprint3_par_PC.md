@@ -1,172 +1,51 @@
-# Sprint 3 – TODO complet par PC
-**Projet : Clustering de serveurs – Database Cluster (Réplication PostgreSQL)**  
-**Équipe de 3 – Configuration à faire chez soi**
+# Sprint 3 — TODO PostgreSQL sur un seul PC
 
----
+## Objectif
 
-## Objectif du Sprint 3
+Créer une instance PostgreSQL **Primary** et deux instances **Replica** séparées sur le même ordinateur, puis observer la réplication streaming. Replica 2 est facultative si les ressources du PC sont limitées.
 
-Mettre en place un **cluster de bases de données** avec :
-- 1 serveur **Primary** (Master) qui accepte les écritures
-- 1 ou 2 serveurs **Replica** (Slave) qui reçoivent les données en réplication
-- Réplication **asynchrone** en streaming
+| Service Compose | Rôle | Port PC → conteneur |
+|---|---|---|
+| `primary` | Écritures + émission WAL | `127.0.0.1:5432 → 5432` |
+| `replica1` | Lecture seule | `127.0.0.1:5433 → 5432` |
+| `replica2` | Lecture seule, facultative | `127.0.0.1:5434 → 5432` |
 
-Architecture retenue :
+Toutes les instances utilisent l’image `postgres:16` pour conserver la même version majeure. Les anciennes données des autres sprints ne sont pas utilisées ni modifiées.
 
-| PC   | Rôle base de données          | Rôle précédent     |
-|------|-------------------------------|--------------------|
-| PC1  | **Primary** (Master)          | HAProxy + Web1     |
-| PC2  | **Replica 1**                 | Web2               |
-| PC3  | **Replica 2** (optionnel)     | Web3               |
+## A. Préparer les fichiers (depuis `Sprint-03/`)
 
----
+- [ ] Vérifier que Docker Compose est disponible.
+- [ ] Créer le fichier local `.env` avec les deux mots de passe de démonstration indiqués dans le guide. Ne pas réutiliser de vrai mot de passe.
+- [ ] Ajouter `Sprint-03/.env` à `.gitignore` afin de ne pas publier les secrets locaux.
+- [ ] Créer `pg_hba.conf` avec les règles du guide.
+- [ ] Créer `compose.yaml` avec le modèle du guide : Primary, replicas, ports locaux, commandes WAL et volumes nommés.
+- [ ] Si un processus utilise le port `5432`, choisir des ports PC libres (par exemple `15432–15434`) et modifier seulement les nombres à gauche de `:`.
+- [ ] Vérifier le modèle : `docker compose config`.
 
-## TODO – PC1 (Primary / Master)
+## B. Démarrer le Primary
 
-### 1. Installation de PostgreSQL
-```bash
-sudo apt update
-sudo apt install postgresql postgresql-contrib -y
-sudo systemctl enable postgresql
-sudo systemctl start postgresql
-```
+- [ ] Démarrer uniquement le Primary : `docker compose up -d primary`.
+- [ ] Attendre qu’il soit prêt : `docker compose exec primary pg_isready -U cluster_admin -d cluster_db`.
+- [ ] Vérifier `SHOW wal_level;` (attendu : `replica`).
+- [ ] Créer le rôle `replicator` avec l’attribut `LOGIN` et `REPLICATION`, selon les commandes du guide.
+- [ ] Vérifier que le rôle et les paramètres `max_wal_senders` et `max_replication_slots` sont corrects.
 
-### 2. Créer un utilisateur et une base de démonstration
-```bash
-sudo -u postgres psql
-```
+## C. Initialiser et démarrer les replicas
 
-Dans le prompt PostgreSQL :
-```sql
-CREATE USER cluster_user WITH PASSWORD 'motdepassefort';
-CREATE DATABASE cluster_db OWNER cluster_user;
-GRANT ALL PRIVILEGES ON DATABASE cluster_db TO cluster_user;
-\q
-```
+- [ ] Créer la copie initiale de `replica1` avec `pg_basebackup -R -X stream -C -S replica1` dans son volume vide.
+- [ ] Répéter pour `replica2` avec son propre slot `replica2`, si utilisé.
+- [ ] Démarrer les replicas avec `docker compose up -d replica1 replica2` (ou uniquement `replica1`).
+- [ ] Vérifier que `pg_is_in_recovery()` retourne `t` sur chaque replica.
+- [ ] Vérifier depuis le Primary que chaque replica est `streaming` dans `pg_stat_replication`.
 
-### 3. Configuration pour autoriser la réplication
+## D. Tester la réplication
 
-Éditer le fichier de configuration principale :
-```bash
-sudo nano /etc/postgresql/*/main/postgresql.conf
-```
+- [ ] Créer une table et insérer une ligne sur le Primary.
+- [ ] Lire la ligne sur chaque Replica après quelques secondes.
+- [ ] Essayer une insertion sur une Replica et vérifier qu’elle est refusée en lecture seule.
+- [ ] Vérifier l’état des conteneurs et la page web des sprints précédents (port `8080`) sans modifier leur configuration.
+- [ ] Arrêter les conteneurs de base à la fin avec `docker compose down` si souhaité (les volumes sont conservés).
 
-Modifier / décommenter ces lignes :
-```conf
-listen_addresses = '*'                  # écouter sur toutes les interfaces
-wal_level = replica                     # niveau nécessaire pour la réplication
-max_wal_senders = 10                    # nombre max de replicas
-max_replication_slots = 10
-hot_standby = on                        # permettre les lectures sur les replicas
-```
+**Attention aux données :** `docker compose down -v` supprime définitivement les volumes nommés de ce labo, donc les bases Primary et Replica. Ne lancer cette commande que si tu veux réellement réinitialiser le Sprint 3.
 
-Éditer le fichier d’accès réseau :
-```bash
-sudo nano /etc/postgresql/*/main/pg_hba.conf
-```
-
-Ajouter à la fin (remplacez 192.168.1.0/24 par votre vrai sous-réseau) :
-```conf
-# Autoriser la réplication depuis le réseau local
-host    replication     cluster_user    192.168.1.0/24    md5
-host    all             cluster_user    192.168.1.0/24    md5
-```
-
-### 4. Créer un utilisateur dédié à la réplication (recommandé)
-```bash
-sudo -u postgres psql
-```
-```sql
-CREATE ROLE replicator WITH REPLICATION LOGIN PASSWORD 'replicatorpass';
-\q
-```
-
-Puis ajouter aussi dans `pg_hba.conf` :
-```conf
-host    replication     replicator      192.168.1.0/24    md5
-```
-
-### 5. Redémarrer PostgreSQL
-```bash
-sudo systemctl restart postgresql
-```
-
-### 6. Noter les informations à communiquer demain
-- IP de PC1 (Primary) : `_______________________________`
-- Port : 5432 (par défaut)
-- Utilisateur réplication : `replicator`
-- Mot de passe : `replicatorpass`
-
-### 7. Ouvrir le port dans le pare-feu
-```bash
-sudo ufw allow 5432
-sudo ufw status
-```
-
----
-
-## TODO – PC2 (Replica 1)
-
-### 1. Installation de PostgreSQL
-```bash
-sudo apt update
-sudo apt install postgresql postgresql-contrib -y
-```
-
-### 2. Arrêter PostgreSQL (on va le configurer en replica)
-```bash
-sudo systemctl stop postgresql
-```
-
-### 3. Vider le répertoire de données (important)
-```bash
-sudo rm -rf /var/lib/postgresql/*/main/*
-```
-
-### 4. Faire la copie initiale depuis le Primary (basebackup)
-**Cette étape se fera demain** quand les machines seront sur le même réseau, avec la commande :
-
-```bash
-sudo -u postgres pg_basebackup -h IP_DU_PC1 -D /var/lib/postgresql/16/main -U replicator -P -v -R -X stream
-```
-
-(Le chemin exact `/var/lib/postgresql/16/main` peut varier selon la version → vérifiez avec `ls /var/lib/postgresql/`)
-
-### 5. Préparer le fichier standby (si la version le demande)
-Sur les versions récentes, l’option `-R` crée automatiquement `standby.signal`.
-
-### 6. Ouvrir le port (même si en lecture seule)
-```bash
-sudo ufw allow 5432
-```
-
-### 7. Noter votre IP
-`IP_PC2 = _______________________________`
-
----
-
-## TODO – PC3 (Replica 2 – optionnel mais recommandé)
-
-Exactement les **mêmes étapes** que PC2.
-
-- [ ] Installer PostgreSQL
-- [ ] Arrêter le service
-- [ ] Vider le dossier de données
-- [ ] Attendre demain pour faire le `pg_basebackup` depuis PC1
-- [ ] Noter votre IP
-
----
-
-## Ce qu’il faudra faire ensemble demain
-
-1. Vérifier que le Primary (PC1) est bien démarré et accessible.
-2. Sur PC2 (et PC3) : lancer le `pg_basebackup`.
-3. Démarrer PostgreSQL sur les replicas.
-4. Vérifier que la réplication fonctionne (voir le guide de tests).
-5. Tester une écriture sur le Primary → elle doit apparaître sur les Replicas.
-6. Tester qu’on ne peut **pas** écrire directement sur un Replica.
-
----
-
-**Note :**  
-Les commandes exactes de `pg_basebackup` et de vérification seront dans le fichier `10_Guide_Tests_Sprint3.md`.
+Voir [09_Documentation_Concepts_Sprint3.md](09_Documentation_Concepts_Sprint3.md) et [10_Guide_Tests_Sprint3.md](10_Guide_Tests_Sprint3.md) pour les explications et commandes complètes.

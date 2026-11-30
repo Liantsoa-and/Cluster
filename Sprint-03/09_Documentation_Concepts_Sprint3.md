@@ -1,126 +1,75 @@
-# Documentation – Concepts à comprendre (Sprint 3)
-**Cluster de bases de données – Réplication Primary / Replica (PostgreSQL)**
+# Sprint 3 — Concepts : réplication PostgreSQL locale
 
----
+## 1. Architecture
 
-## 1. Pourquoi un cluster de bases de données ?
+Le Sprint 3 fait tourner plusieurs instances PostgreSQL isolées sur le même PC. Chaque conteneur écoute sur le port interne `5432`; Compose publie des ports distincts sur le PC :
 
-Dans les Sprints 1 et 2 on a rendu les **serveurs web** hautement disponibles.  
-Mais si la **base de données** tombe, toute l’application tombe aussi.
+| Instance | Fonction | Adresse locale |
+|---|---|---|
+| Primary | Accepte lectures et écritures | `127.0.0.1:5432` |
+| Replica 1 | Copie en lecture seule | `127.0.0.1:5433` |
+| Replica 2 (optionnelle) | Deuxième copie en lecture seule | `127.0.0.1:5434` |
 
-Objectifs du Sprint 3 :
-- Répartir la charge de **lecture**
-- Avoir une copie de secours en cas de panne du Primary
-- Comprendre la réplication de données
+Dans le réseau Compose, chaque replica trouve le Primary avec le nom de service `primary` et le port interne `5432`. Les ports sont liés à `127.0.0.1`, donc ils servent aux tests sur ce PC et ne sont pas publiés sur les autres machines du réseau. Les conteneurs des sprints web restent séparés.
 
----
+```text
+Clients locaux ── écritures/lectures ──> Primary :5432
+Clients locaux ── lectures ────────────> Replica 1 :5433
+Clients locaux ── lectures ────────────> Replica 2 :5434 (optionnelle)
 
-## 2. Primary vs Replica (Master / Slave)
-
-| Rôle       | Ancien nom | Peut écrire ? | Peut lire ? | Rôle principal                  |
-|------------|------------|---------------|-------------|---------------------------------|
-| **Primary**    | Master     | Oui           | Oui         | Reçoit toutes les écritures     |
-| **Replica**    | Slave      | Non           | Oui         | Reçoit une copie des données    |
-
-- Toutes les **écritures** (INSERT, UPDATE, DELETE) vont uniquement sur le Primary.
-- Les **lectures** (SELECT) peuvent aller sur le Primary **ou** sur les Replicas (pour répartir la charge).
-
----
-
-## 3. Comment fonctionne la réplication PostgreSQL (Streaming Replication)
-
-1. Le Primary écrit toutes les modifications dans des fichiers appelés **WAL** (Write-Ahead Log).
-2. Les Replicas se connectent au Primary et reçoivent ces fichiers WAL en continu (**streaming**).
-3. Chaque Replica rejoue les mêmes modifications chez lui → il devient une copie quasi temps réel.
-
-C’est de la **réplication asynchrone** par défaut :
-- Le Primary n’attend pas que le Replica ait bien reçu les données avant de confirmer l’écriture au client.
-- Avantage : très performant
-- Inconvénient : en cas de crash très brutal du Primary, il peut y avoir une toute petite perte de données (quelques secondes max).
-
----
-
-## 4. Vocabulaire important
-
-| Terme                  | Signification |
-|------------------------|---------------|
-| **WAL**                | Write-Ahead Log – journal des modifications |
-| **Streaming Replication** | Réplication en continu via le réseau |
-| **pg_basebackup**      | Outil qui fait la copie initiale complète d’une base |
-| **standby.signal**     | Fichier qui dit à PostgreSQL « tu es un Replica » |
-| **Hot Standby**        | Replica qui accepte les requêtes de lecture |
-| **Replication Slot**   | Mécanisme qui empêche le Primary d’effacer des WAL encore nécessaires aux Replicas |
-| **Synchronous vs Asynchronous** | Sync = le Primary attend le Replica (plus sûr mais plus lent) |
-
----
-
-## 5. Architecture du Sprint 3
-
-```
-                      ┌──────────────────────┐
-                      │   Applications /     │
-                      │   Serveurs Web       │
-                      └──────────┬───────────┘
-                                 │
-                    ┌────────────┼────────────┐
-                    │            │            │
-                    ▼            ▼            ▼
-             ┌────────────┐ ┌─────────┐ ┌─────────┐
-             │   PC1      │ │  PC2    │ │  PC3    │
-             │  Primary   │ │ Replica │ │ Replica │
-             │ (écriture) │ │ (lecture)│ │(lecture)│
-             └────────────┘ └─────────┘ └─────────┘
-                    │              ▲           ▲
-                    │              │           │
-                    └──────────────┴───────────┘
-                         Réplication streaming
-                              (WAL)
+                           WAL streaming
+                 Primary ───────────────> Replicas
 ```
 
----
+## 2. Primary et Replica
 
-## 6. Ce qu’on peut faire / ne pas faire
+- Le **Primary** accepte les modifications SQL et émet les enregistrements WAL.
+- Une **Replica** récupère et rejoue ces WAL. En mode Hot Standby, elle accepte les lectures, mais reste en lecture seule.
+- Les rôles décrivent le sens de la réplication : les modifications vont du Primary vers les Replicas. Il n’y a pas de réplication multi-maître.
 
-**Sur le Primary (PC1) :**
-- CREATE, INSERT, UPDATE, DELETE → OK
-- SELECT → OK
+Les applications de démonstration doivent envoyer leurs écritures au Primary. Elles peuvent lire sur une Replica, en tenant compte d’un éventuel retard.
 
-**Sur un Replica (PC2 / PC3) :**
-- SELECT → OK
-- INSERT / UPDATE / DELETE → **ERREUR** (c’est normal et voulu)
+## 3. WAL et streaming replication
 
----
+PostgreSQL écrit les modifications dans le **WAL** (Write-Ahead Log) avant de les appliquer aux fichiers de données. Le Primary transmet les WAL aux Replicas via une connexion de réplication. La Replica les rejoue pour suivre l’état de la base.
 
-## 7. Avantages et limites de notre solution
+La réplication est asynchrone par défaut : le Primary peut confirmer une transaction avant que chaque Replica l’ait rejouée. Une lecture immédiate sur une Replica peut donc présenter un léger retard.
 
-**Avantages :**
-- Haute disponibilité en lecture
-- Copie de secours prête
-- Très utilisé en production (beaucoup d’entreprises font exactement ça)
+Pour commencer, chaque Replica a besoin d’une **copie de base** cohérente. `pg_basebackup` copie le cluster du Primary; `-R` crée le signal et les paramètres de connexion nécessaires au démarrage en mode standby. La procédure officielle est décrite dans [la documentation PostgreSQL sur les serveurs standby](https://www.postgresql.org/docs/16/warm-standby.html) et la page [`pg_basebackup`](https://www.postgresql.org/docs/16/app-pgbasebackup.html).
 
-**Limites (normales pour un Sprint étudiant) :**
-- Pas de bascule automatique (failover) si le Primary tombe → il faudrait Patroni, repmgr ou un outil similaire
-- Réplication asynchrone → très légère possibilité de perte de données en cas de crash
-- Les applications doivent savoir écrire uniquement sur le Primary
+## 4. Slots de réplication
 
----
+Un slot physique nommé (`replica1`, `replica2`) indique au Primary quels WAL une Replica peut encore demander. Il évite de supprimer trop tôt des WAL nécessaires si la Replica prend du retard ou se déconnecte.
 
-## 8. Différence avec MySQL
+Un slot inactif peut retenir beaucoup de WAL et remplir le disque. Pour ce labo, vérifier les slots et arrêter/supprimer proprement les ressources après les essais. Le paramètre `max_replication_slots` doit permettre un slot par Replica. Chaque `pg_basebackup -C -S ...` crée son slot; ne pas réutiliser le même nom pour deux replicas.
 
-On aurait pu choisir MySQL/MariaDB (réplication basée sur les binlogs).  
-PostgreSQL a été choisi parce que :
-- La streaming replication est plus moderne et plus simple à comprendre
-- Les outils (`pg_basebackup`, slots…) sont très clairs pédagogiquement
+## 5. Pourquoi des volumes séparés ?
 
-Les concepts restent les mêmes (Primary/Replica, journal de transaction, etc.).
+Chaque conteneur doit posséder son propre répertoire de données. Le volume `primary_data` contient l’état Primary; `replica1_data` et `replica2_data` reçoivent chacun leur basebackup. Ne jamais partager un volume de données PostgreSQL entre deux instances actives.
 
----
+Les volumes nommés survivent à `docker compose down`. `docker compose down -v` les supprime : il efface donc les données du labo.
 
-## 9. Ce qu’on attend de vous demain
+## 6. `pg_hba.conf` et utilisateur de réplication
 
-- Savoir expliquer la différence Primary / Replica
-- Savoir montrer qu’une donnée écrite sur le Primary apparaît bien sur les Replicas
-- Savoir montrer qu’on ne peut pas écrire sur un Replica
-- Comprendre à quoi servent les WAL et le streaming
+Le fichier `pg_hba.conf` contrôle les connexions entrantes. Une règle autorise l’utilisateur `replicator` à se connecter à la base logique spéciale `replication`, avec authentification par mot de passe. Le rôle dédié doit posséder l’attribut `REPLICATION`; l’utilisateur applicatif ne devrait pas être utilisé pour le streaming.
 
-Bonne lecture !
+Le modèle du guide limite les ports publiés à `127.0.0.1`. Les mots de passe indiqués sont des valeurs de laboratoire : choisis des valeurs locales et ne réutilise aucun secret réel.
+
+## 7. Limites
+
+- Les replicas sont des copies de lecture; ils ne prennent pas automatiquement le rôle Primary.
+- Si le Primary s’arrête, les replicas ne sont plus alimentées et il faut effectuer une promotion manuelle ou un autre mécanisme de bascule, hors scope de ce sprint.
+- L’asynchronisme peut entraîner une différence temporaire entre Primary et Replica et une perte des derniers changements si le Primary est perdu brutalement.
+- Répliquer la base n’ajoute pas automatiquement une connexion entre l’application web et PostgreSQL; ce test porte sur la couche base de données.
+
+## 8. Résultats attendus
+
+| Action | Primary | Replica |
+|---|---|---|
+| `INSERT` | Réussi | Refusé en lecture seule |
+| `SELECT` | Réussi | Réussi |
+| Lire une ligne fraîchement insérée | La ligne est présente | Elle apparaît après réception/rejeu des WAL |
+| `pg_is_in_recovery()` | `false` | `true` |
+| `pg_stat_replication.state` | `streaming` pour chaque Replica connectée | Sans objet |
+
+Bonne préparation : le [guide de configuration et de tests](10_Guide_Tests_Sprint3.md) fournit les commandes à exécuter toi-même.

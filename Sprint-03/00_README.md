@@ -1,47 +1,23 @@
-# Projet Clustering de serveurs – Documents complets
+# Sprint 3 — Cluster PostgreSQL local
 
-## Sprint 1 – Web Server Cluster (HAProxy + 3 serveurs web)
+Ce sprint ajoute une base PostgreSQL Primary et une ou deux replicas au projet exécuté sur un seul PC. Les services sont isolés avec Docker Compose pour garder les trois répertoires de données indépendants.
 
-| Fichier                        | Contenu                                      |
-|--------------------------------|----------------------------------------------|
-| `01_TODO_par_PC.md`            | TODO complet par ordinateur                  |
-| `02_Documentation_Concepts.md` | Concepts à comprendre (Load Balancing, HA…)  |
-| `03_Guide_Tests_Demain.md`     | Procédure de tests                           |
+| Instance | Rôle | Port sur le PC | Port interne Compose |
+|---|---|---:|---:|
+| `primary` | Accepte les écritures et réplique les WAL | 5432 | 5432 |
+| `replica1` | Réplica en lecture seule | 5433 | 5432 |
+| `replica2` | Réplica en lecture seule (facultative) | 5434 | 5432 |
 
-## Sprint 2 – Dynamic Cluster (ajout / retrait à chaud)
+Les ports sont publiés uniquement sur `127.0.0.1`. Entre conteneurs, les replicas contactent `primary:5432`. Les ports `8080–8084` des sprints web gardent leur fonction et ne changent pas.
 
-| Fichier                              | Contenu                                              |
-|--------------------------------------|------------------------------------------------------|
-| `04_TODO_Sprint2_par_PC.md`          | TODO complet par ordinateur                          |
-| `05_Documentation_Concepts_Sprint2.md`| Concepts (Runtime API, élasticité, orchestration)   |
-| `06_Guide_Tests_Sprint2.md`          | Procédure de tests                                   |
-| `07_manager.py`                      | **Script Python prêt à l’emploi** pour gérer les serveurs |
+## Documents
 
-## Sprint 3 – Database Cluster (Réplication PostgreSQL)
+- [TODO de mise en place](08_TODO_Sprint3_par_PC.md)
+- [Documentation des concepts](09_Documentation_Concepts_Sprint3.md)
+- [Guide complet de configuration et de tests](10_Guide_Tests_Sprint3.md)
 
-| Fichier                              | Contenu                                              |
-|--------------------------------------|------------------------------------------------------|
-| `08_TODO_Sprint3_par_PC.md`          | TODO complet par ordinateur (Primary + Replicas)     |
-| `09_Documentation_Concepts_Sprint3.md`| Concepts (Primary/Replica, WAL, Streaming…)         |
-| `10_Guide_Tests_Sprint3.md`          | Procédure complète de mise en place et de tests      |
+Le guide contient le modèle de fichier Compose et les commandes à saisir. Ce dossier décrit la procédure; l’utilisateur crée les fichiers et lance chaque commande lui-même.
 
----
+## Limites de ce sprint
 
-### Résumé des rôles finaux
-
-| PC  | Web (Sprint 1 & 2)      | Base de données (Sprint 3) |
-|-----|-------------------------|----------------------------|
-| PC1 | HAProxy + Web1 + manager.py | **Primary** (Master)      |
-| PC2 | Web2                    | **Replica 1**              |
-| PC3 | Web3                    | **Replica 2** (optionnel)  |
-
----
-
-### Ordre recommandé demain
-
-1. Vérifier que le Sprint 1 fonctionne encore
-2. Tester rapidement le Sprint 2 (add/remove)
-3. Mettre en place le Sprint 3 (Primary → Replicas)
-4. Faire les tests de réplication
-
-Bon courage pour la soutenance !
+La réplication est asynchrone. Les replicas peuvent servir des lectures avec un léger retard, mais ne prennent pas automatiquement le rôle Primary si celui-ci tombe. La haute disponibilité web et la réplication PostgreSQL sont deux démonstrations séparées; HAProxy n’est pas configuré ici comme proxy PostgreSQL.
