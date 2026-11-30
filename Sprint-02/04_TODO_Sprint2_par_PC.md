@@ -1,151 +1,44 @@
-# Sprint 2 – TODO complet par PC
-**Projet : Clustering de serveurs – Ajout / Retrait dynamique**  
-**Équipe de 3 – Configuration à faire chez soi**
+# Sprint 2 — TODO : gestion dynamique du cluster local
 
----
+## Objectif
 
-## Objectif du Sprint 2
+Ajouter, retirer, désactiver et réactiver des serveurs du backend HAProxy **à chaud**, sans redémarrer HAProxy. On conserve le cluster Docker Compose du Sprint 1 et on pilote le Runtime API depuis `manager.py`.
 
-Pouvoir **ajouter et retirer des serveurs web à chaud** (sans redémarrer tout le cluster) grâce à une interface Python qui dialogue avec HAProxy.
+## Ports et accès
 
----
+| Port PC | Rôle |
+|---:|---|
+| 8080 | HAProxy, entrée du cluster |
+| 8081–8083 | Accès directs web1–web3 |
+| 8084 | Accès direct à web4, nœud optionnel |
+| 8404 | Statistiques HAProxy |
+| 127.0.0.1:9999 | Runtime API, accès local seulement |
 
-## Attribution des rôles (même que Sprint 1)
+## Mise en place
 
-| PC   | Rôle principal                          | Responsable     |
-|------|-----------------------------------------|-----------------|
-| PC1  | HAProxy + Outil Python de gestion       | Chef de groupe  |
-| PC2  | Serveur Web 2 (prêt à être ajouté/retiré) | Membre 2      |
-| PC3  | Serveur Web 3 (prêt à être ajouté/retiré) | Membre 3      |
-
----
-
-## TODO – PC1 (Chef de groupe) – Gestion dynamique
-
-### 1. Prérequis (si pas déjà fait au Sprint 1)
-- [ ] Nginx installé et page `/var/www/html/a.html` présente
-- [ ] HAProxy installé et fonctionnel
-- [ ] Page de stats accessible : `http://IP_PC1/haproxy?stats`
-
-### 2. Activer le Runtime API de HAProxy (très important)
-On va utiliser le **socket d’administration** de HAProxy pour ajouter/supprimer des serveurs sans réécrire tout le fichier de config à chaque fois.
-
-- [ ] Éditer la configuration HAProxy :
+- [x] Garder les trois serveurs de base du Sprint 1 dans HAProxy.
+- [x] Activer le Runtime API dans `Sprint-01/haproxy.cfg` sur `127.0.0.1:9999` via le port publié par Compose.
+- [x] Ajouter le service optionnel web4 au profil Compose `dynamic`.
+- [x] Fournir `manager.py` avec les commandes `list`, `add`, `remove`, `disable` et `enable`.
+- [x] Vérifier que `socat` est installé sur le PC hôte : `socat -V`.
+- [x] Appliquer la configuration mise à jour :
   ```bash
-  sudo nano /etc/haproxy/haproxy.cfg
+  cd Sprint-01
+  docker compose up -d
+  cd ..
   ```
+- [x] Lister les serveurs : `python3 manager.py list` (web1, web2, web3 sont `UP`).
 
-- [ ] Dans la section `global`, ajouter (ou vérifier) ces lignes :
-  ```haproxy
-  global
-      ...
-      stats socket /run/haproxy/admin.sock mode 660 level admin
-      stats timeout 30s
-  ```
+## Scénario d’essai dynamique
 
-- [ ] Créer le dossier si besoin et donner les bons droits :
+- [x] Démarrer web4 sans l’ajouter encore à HAProxy :
   ```bash
-  sudo mkdir -p /run/haproxy
-  sudo chown haproxy:haproxy /run/haproxy
+  cd Sprint-01 && docker compose --profile dynamic up -d web4
   ```
+- [x] Ajouter web4 à chaud : `python3 manager.py add web4 web4 80`.
+- [x] Confirmer que web4 passe `UP` dans `manager.py list` et répond sur le frontal `localhost:8080`.
+- [x] Retirer web4 : `python3 manager.py remove web4`; vérifier qu’il ne reçoit plus de trafic.
+- [x] Ajouter web4 à nouveau, puis le retirer après le test pour revenir à l’état initial.
+- [x] Bonus : désactiver web2 avec `disable`, vérifier les réponses via web1/web3, puis le réactiver avec `enable`.
 
-- [ ] Vérifier la config puis recharger :
-  ```bash
-  sudo haproxy -c -f /etc/haproxy/haproxy.cfg
-  sudo systemctl restart haproxy
-  ```
-
-- [ ] Vérifier que le socket existe :
-  ```bash
-  ls -l /run/haproxy/admin.sock
-  ```
-
-### 3. Installer les outils Python nécessaires
-- [ ] Installer les paquets :
-  ```bash
-  sudo apt install python3 python3-pip socat -y
-  pip3 install --user requests   # au cas où on fait une petite API plus tard
-  ```
-
-### 4. Créer l’outil de gestion dynamique
-- [ ] Créer le dossier du projet :
-  ```bash
-  mkdir -p ~/cluster-manager
-  cd ~/cluster-manager
-  ```
-
-- [ ] Créer le script principal `manager.py` (le contenu complet te sera fourni dans le fichier de documentation ou tu peux le copier depuis le guide).
-
-  Le script devra permettre au minimum :
-  - `python3 manager.py list`          → lister les serveurs actuels
-  - `python3 manager.py add <nom> <ip>` → ajouter un serveur
-  - `python3 manager.py remove <nom>`   → retirer un serveur
-  - `python3 manager.py help`
-
-- [ ] Rendre le script exécutable :
-  ```bash
-  chmod +x manager.py
-  ```
-
-### 5. Test local chez soi (PC1 seul)
-- [ ] Lister les serveurs :
-  ```bash
-  python3 manager.py list
-  ```
-- [ ] Ajouter un serveur fictif puis le retirer (pour vérifier que les commandes fonctionnent).
-
----
-
-## TODO – PC2 (Serveur Web 2)
-
-### Objectif
-Ton serveur doit rester simple et prêt à être ajouté ou retiré dynamiquement par PC1.
-
-- [ ] Vérifier que Nginx tourne :
-  ```bash
-  sudo systemctl status nginx
-  ```
-- [ ] Vérifier que la page d’identification est bien présente :
-  ```bash
-  curl http://localhost/a.html
-  ```
-  → Doit afficher « Ceci est le serveur numéro 2 (PC2) »
-
-- [ ] S’assurer que le port 80 est ouvert :
-  ```bash
-  sudo ufw allow 80
-  sudo ufw status
-  ```
-
-- [ ] Noter ton adresse IP (tu la donneras demain à PC1) :
-  `IP_PC2 = _______________________________`
-
-**Rien d’autre à installer.** Ton rôle est d’être un « nœud » que l’on peut ajouter/retirer à chaud.
-
----
-
-## TODO – PC3 (Serveur Web 3)
-
-Exactement le même travail que PC2 :
-
-- [ ] Nginx démarré et page `a.html` correcte (« serveur numéro 3 »)
-- [ ] Port 80 ouvert
-- [ ] Noter ton IP : `IP_PC3 = _______________________________`
-
----
-
-## Ce qu’il faudra faire ensemble demain
-
-1. Vérifier que le Sprint 1 fonctionne encore (les 3 serveurs répondent via HAProxy).
-2. Sur PC1, utiliser l’outil Python pour :
-   - Lister les serveurs
-   - Retirer PC3 par exemple
-   - Vérifier que les requêtes n’y vont plus
-   - Remettre PC3
-   - Ajouter éventuellement un 4ᵉ serveur (si quelqu’un a un 4ᵉ PC ou une VM)
-3. Suivre le guide de tests Sprint 2.
-
----
-
-**Note importante pour PC1 :**  
-Le script `manager.py` complet te sera donné dans le prochain fichier ou tu peux me demander de te le générer séparément si tu veux le copier-coller directement.
+Détails des commandes et résultats attendus : [06_Guide_Tests_Sprint2.md](06_Guide_Tests_Sprint2.md).

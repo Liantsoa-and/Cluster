@@ -4,6 +4,7 @@ services:
     ports:
       - "8080:80"
       - "8404:8404"
+      - "127.0.0.1:9999:9999"
     volumes:
       - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     depends_on:
@@ -34,4 +35,15 @@ services:
       - "8083:80"
     volumes:
       - ./web/web3:/usr/share/nginx/html:ro
+    restart: unless-stopped
+
+  # Nœud optionnel du Sprint 2 : démarrez-le seulement pour tester l’ajout
+  # à chaud avec manager.py.
+  web4:
+    image: nginx:alpine
+    profiles: ["dynamic"]
+    ports:
+      - "8084:80"
+    volumes:
+      - ./web/web4:/usr/share/nginx/html:ro
     restart: unless-stopped
