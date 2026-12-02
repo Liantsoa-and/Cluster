@@ -12,12 +12,12 @@ Voici comment exécuter les **tests simplifiés** pour les étapes **3, 4 et 5**
    ```
 2. Se connecter et sauvegarder le cookie :
    ```bash
-   curl -i -c /tmp/cookies.txt -X POST http://127.0.0.1:8080/login -H "Content-Type: application/json" -d '{"username":"alice"}'
+   curl -i -c /tmp/cookies.txt -X POST http://127.0.0.1:8088/login -H "Content-Type: application/json" -d '{"username":"alice"}'
    ```
 3. Appeler `/profil` deux fois de suite :
    ```bash
-   curl -i -b /tmp/cookies.txt http://127.0.0.1:8080/profil
-   curl -i -b /tmp/cookies.txt http://127.0.0.1:8080/profil
+   curl -i -b /tmp/cookies.txt http://127.0.0.1:8088/profil
+   curl -i -b /tmp/cookies.txt http://127.0.0.1:8088/profil
    ```
    **Résultat attendu :** une requête répond `200 OK` (sur le serveur qui a créé la session) et l'autre `401 Unauthorized` (sur l'autre serveur).
 
@@ -31,13 +31,13 @@ Voici comment exécuter les **tests simplifiés** pour les étapes **3, 4 et 5**
    ```
 2. Se reconnecter et tester `/profil` plusieurs fois :
    ```bash
-   curl -i -c /tmp/cookies.txt -X POST http://127.0.0.1:8080/login -H "Content-Type: application/json" -d '{"username":"alice"}'
-   curl -i -b /tmp/cookies.txt http://127.0.0.1:8080/profil
-   curl -i -b /tmp/cookies.txt http://127.0.0.1:8080/profil
+   curl -i -c /tmp/cookies.txt -X POST http://127.0.0.1:8088/login -H "Content-Type: application/json" -d '{"username":"alice"}'
+   curl -i -b /tmp/cookies.txt http://127.0.0.1:8088/profil
+   curl -i -b /tmp/cookies.txt http://127.0.0.1:8088/profil
    ```
    **Résultat attendu :** toutes les requêtes passent en `200 OK` et affichent le **même** header `X-Server`.
 
-*(Optionnel pour tester la limite : `docker compose stop app1` puis refaire `curl -i -b /tmp/cookies.txt http://127.0.0.1:8080/profil` → `401 Unauthorized`.)*
+*(Optionnel pour tester la limite : `docker compose stop app1` puis refaire `curl -i -b /tmp/cookies.txt http://127.0.0.1:8088/profil` → `401 Unauthorized`.)*
 
 ---
 
@@ -50,9 +50,9 @@ Voici comment exécuter les **tests simplifiés** pour les étapes **3, 4 et 5**
    ```
 3. Se connecter et tester `/profil` plusieurs fois :
    ```bash
-   curl -i -c /tmp/cookies.txt -X POST http://127.0.0.1:8080/login -H "Content-Type: application/json" -d '{"username":"alice"}'
-   curl -i -b /tmp/cookies.txt http://127.0.0.1:8080/profil
-   curl -i -b /tmp/cookies.txt http://127.0.0.1:8080/profil
+   curl -i -c /tmp/cookies.txt -X POST http://127.0.0.1:8088/login -H "Content-Type: application/json" -d '{"username":"alice"}'
+   curl -i -b /tmp/cookies.txt http://127.0.0.1:8088/profil
+   curl -i -b /tmp/cookies.txt http://127.0.0.1:8088/profil
    ```
    **Résultat attendu :** toutes les requêtes répondent `200 OK`, même si `X-Server` alterne entre `app1` et `app2`.
 
