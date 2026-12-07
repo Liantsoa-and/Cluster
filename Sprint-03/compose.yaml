@@ -1,0 +1,86 @@
+services:
+  primary:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cluster_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: cluster_db
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Définir REPLICATION_PASSWORD dans .env}
+    command:
+      - postgres
+      - -c
+      - listen_addresses=*
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - hot_standby=on
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - primary_data:/var/lib/postgresql/data
+      - ./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cluster_admin -d cluster_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  replica1:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cluster_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: cluster_db
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Définir REPLICATION_PASSWORD dans .env}
+      REPLICATION_SLOT: replica1
+      PGPASSFILE: /var/lib/postgresql/data/.pgpass
+    command: ["postgres", "-c", "hot_standby=on"]
+    ports:
+      - "127.0.0.1:15433:5432"
+    volumes:
+      - replica1_data:/var/lib/postgresql/data
+    depends_on:
+      primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cluster_admin -d cluster_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  replica2:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cluster_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: cluster_db
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Définir REPLICATION_PASSWORD dans .env}
+      REPLICATION_SLOT: replica2
+      PGPASSFILE: /var/lib/postgresql/data/.pgpass
+    command: ["postgres", "-c", "hot_standby=on"]
+    ports:
+      - "127.0.0.1:15434:5432"
+    volumes:
+      - replica2_data:/var/lib/postgresql/data
+    depends_on:
+      primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cluster_admin -d cluster_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  primary_data:
+  replica1_data:
+  replica2_data:
